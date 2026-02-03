@@ -1,0 +1,465 @@
+// server/prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =================== USER MODELS ===================
+
+model User {
+  id              String        @id @default(cuid())
+  email           String        @unique
+  password        String
+  firstName       String
+  lastName        String
+  phone           String?
+  avatar          String?
+  role            Role          @default(STUDENT)
+  isActive        Boolean       @default(true)
+  lastLogin       DateTime?
+  emailVerified   Boolean       @default(false)
+  resetToken      String?
+  resetExpires    DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  student         Student?
+  teacher         Teacher?
+  parent          Parent?
+  admin           Admin?
+  notifications   Notification[]
+  sentMessages    Message[]     @relation("SentMessages")
+  receivedMessages Message[]    @relation("ReceivedMessages")
+  notices         Notice[]      @relation("NoticeAuthor")
+  systemLogs      SystemLog[]
+
+  @@index([email])
+  @@index([role])
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  TEACHER
+  STUDENT
+  PARENT
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  senderId    String
+  receiverId  String
+  content     String
+  createdAt   DateTime @default(now())
+
+  sender      User @relation("SentMessages", fields: [senderId], references: [id])
+  receiver    User @relation("ReceivedMessages", fields: [receiverId], references: [id])
+}
+
+// =================== STUDENT, TEACHER, PARENT, ADMIN ===================
+
+model Student {
+  id              String        @id @default(cuid())
+  studentId       String        @unique
+  dateOfBirth     DateTime
+  gender          String
+  address         String?
+  enrollmentDate  DateTime      @default(now())
+  classId         String
+  section         String
+  rollNumber      Int
+  academicYear    String
+  status          StudentStatus @default(ACTIVE)
+
+  userId          String        @unique
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  class           Class         @relation(fields: [classId], references: [id])
+  parentId        String?
+  parent          Parent?       @relation(fields: [parentId], references: [id])
+  attendance      Attendance[]
+  marks           Mark[]
+  feeRecords      Fee[]
+  assignments     AssignmentSubmission[]
+
+  @@index([classId])
+  @@index([studentId])
+  @@index([academicYear])
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  TRANSFERRED
+}
+
+model Teacher {
+  id              String        @id @default(cuid())
+  teacherId       String        @unique
+  qualification   String
+  specialization  String[]
+  experience      Int           @default(0)
+  joiningDate     DateTime      @default(now())
+  
+  userId          String        @unique
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classTeachers   ClassTeacher[]
+  attendance      TeacherAttendance[]
+  assignments     Assignment[]
+  classSubjects   ClassSubject[]
+  timetables      Timetable[]
+
+  @@index([teacherId])
+}
+
+model Parent {
+  id              String        @id @default(cuid())
+  occupation      String?
+  
+  userId          String        @unique
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  students        Student[]
+
+  @@index([userId])
+}
+
+model Admin {
+  id              String        @id @default(cuid())
+  adminId         String        @unique
+  department      String
+  
+  userId          String        @unique
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+}
+
+// =================== ACADEMIC MODELS ===================
+
+model Class {
+  id              String        @id @default(cuid())
+  name            String
+  section         String
+  academicYear    String
+  capacity        Int           @default(40)
+  roomNumber      String?
+  status          ClassStatus   @default(ACTIVE)
+
+  students        Student[]
+  classTeachers   ClassTeacher[]
+  timetable       Timetable[]
+  assignments     Assignment[]
+  classSubjects   ClassSubject[]
+
+  @@unique([name, section, academicYear])
+}
+
+enum ClassStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Subject {
+  id              String        @id @default(cuid())
+  name            String
+  code            String        @unique
+  description     String?
+
+  classSubjects   ClassSubject[]
+  marks           Mark[]
+  assignments     Assignment[]
+  timetable       Timetable[]
+
+  @@index([code])
+}
+
+model ClassSubject {
+  id              String        @id @default(cuid())
+  classId         String
+  subjectId       String
+  teacherId       String?
+
+  class           Class         @relation(fields: [classId], references: [id])
+  subject         Subject       @relation(fields: [subjectId], references: [id])
+  teacher         Teacher?      @relation(fields: [teacherId], references: [id])
+  
+  @@unique([classId, subjectId])
+}
+
+model ClassTeacher {
+  id              String        @id @default(cuid())
+  classId         String
+  teacherId       String
+  isClassTeacher  Boolean       @default(false)
+
+  class           Class         @relation(fields: [classId], references: [id])
+  teacher         Teacher       @relation(fields: [teacherId], references: [id])
+
+  @@unique([classId, teacherId])
+}
+
+// =================== ATTENDANCE MODELS ===================
+
+model Attendance {
+  id              String        @id @default(cuid())
+  studentId       String
+  date            DateTime
+  status          AttendanceStatus @default(PRESENT)
+  remarks         String?
+
+  student         Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, date])
+  @@index([date])
+}
+
+model TeacherAttendance {
+  id              String        @id @default(cuid())
+  teacherId       String
+  date            DateTime
+  status          AttendanceStatus @default(PRESENT)
+
+  teacher         Teacher       @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, date])
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  HALF_DAY
+  LEAVE
+}
+
+// =================== EXAM MODELS ===================
+
+model Exam {
+  id              String        @id @default(cuid())
+  name            String
+  type            ExamType      @default(TERMINAL)
+  academicYear    String
+  startDate       DateTime
+  endDate         DateTime
+  maxMarks        Float
+  passingMarks    Float
+
+  marks           Mark[]
+
+  @@index([academicYear])
+}
+
+enum ExamType {
+  UNIT_TEST
+  TERMINAL
+  HALF_YEARLY
+  FINAL
+}
+
+model Mark {
+  id              String        @id @default(cuid())
+  studentId       String
+  subjectId       String
+  examId          String
+  marksObtained   Float
+  maxMarks        Float
+  grade           String?
+
+  student         Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject         Subject       @relation(fields: [subjectId], references: [id])
+  exam            Exam          @relation(fields: [examId], references: [id])
+
+  @@unique([studentId, subjectId, examId])
+  @@index([studentId])
+  @@index([examId])
+}
+
+// =================== FEE MODELS ===================
+
+model Fee {
+  id              String        @id @default(cuid())
+  studentId       String
+  invoiceNumber   String        @unique
+  issueDate       DateTime      @default(now())
+  dueDate         DateTime
+  totalAmount     Float
+  paidAmount      Float         @default(0)
+  status          FeeStatus     @default(PENDING)
+  paymentDate     DateTime?
+
+  student         Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  transactions    FeeTransaction[]
+
+  @@index([studentId])
+  @@index([status])
+}
+
+model FeeTransaction {
+  id              String        @id @default(cuid())
+  feeId           String
+  amount          Float
+  paymentDate     DateTime      @default(now())
+  paymentMethod   String
+  transactionId   String?
+
+  fee             Fee           @relation(fields: [feeId], references: [id], onDelete: Cascade)
+}
+
+enum FeeStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+}
+
+// =================== ASSIGNMENT MODELS ===================
+
+model Assignment {
+  id              String        @id @default(cuid())
+  title           String
+  description     String?
+  subjectId       String
+  teacherId       String
+  classId         String
+  dueDate         DateTime
+  maxScore        Float
+  attachments     String[]
+
+  subject         Subject       @relation(fields: [subjectId], references: [id])
+  teacher         Teacher       @relation(fields: [teacherId], references: [id])
+  class           Class         @relation(fields: [classId], references: [id])
+  submissions     AssignmentSubmission[]
+
+  @@index([classId])
+  @@index([dueDate])
+}
+
+model AssignmentSubmission {
+  id              String        @id @default(cuid())
+  assignmentId    String
+  studentId       String
+  fileUrl         String?
+  submittedAt     DateTime      @default(now())
+  score           Float?
+  feedback        String?
+  status          SubmissionStatus @default(PENDING)
+
+  assignment      Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student         Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId])
+}
+
+enum SubmissionStatus {
+  PENDING
+  SUBMITTED
+  LATE
+  GRADED
+}
+
+// =================== TIMETABLE ===================
+
+model Timetable {
+  id              String        @id @default(cuid())
+  classId         String
+  dayOfWeek       DayOfWeek
+  period          Int
+  startTime       String
+  endTime         String
+  subjectId       String
+  teacherId       String
+  room            String?
+
+  class           Class         @relation(fields: [classId], references: [id])
+  subject         Subject       @relation(fields: [subjectId], references: [id])
+  teacher         Teacher       @relation(fields: [teacherId], references: [id])
+
+  @@unique([classId, dayOfWeek, period])
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+// =================== NOTICE & NOTIFICATION ===================
+
+model Notice {
+  id              String        @id @default(cuid())
+  title           String
+  content         String
+  category        NoticeCategory
+  priority        Priority      @default(MEDIUM)
+  targetRoles     Role[]
+  publishDate     DateTime      @default(now())
+  expiryDate      DateTime?
+  isPublished     Boolean       @default(true)
+
+  authorId        String?
+  author          User?         @relation("NoticeAuthor", fields: [authorId], references: [id])
+
+  @@index([publishDate])
+}
+
+enum NoticeCategory {
+  GENERAL
+  ACADEMIC
+  EXAM
+  FEE
+  HOLIDAY
+  URGENT
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Notification {
+  id              String        @id @default(cuid())
+  userId          String
+  title           String
+  message         String
+  type            NotificationType
+  isRead          Boolean       @default(false)
+  actionUrl       String?
+
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+  REMINDER
+}
+
+// =================== SYSTEM LOG ===================
+
+model SystemLog {
+  id              String        @id @default(cuid())
+  userId          String?
+  action          String
+  entityType      String?
+  entityId        String?
+  details         Json?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime      @default(now())
+
+  user            User?         @relation(fields: [userId], references: [id])
+}
